@@ -99,13 +99,15 @@ jobs:
           mkdir -p /tmp/llvm19
           tar -xJf /tmp/llvm19.tar.xz -C /tmp/llvm19 --strip-components=1
           rm -f /tmp/llvm19.tar.xz
-          export PATH="/tmp/llvm19/bin:$PATH"
+          export PATH="/usr/local/opt/llvm@20/bin:/tmp/llvm19/bin:$PATH"
           {
-            echo "/usr/local/opt/llvm@20/bin"
+            # GITHUB_PATH prepends in reverse: put LLVM 20 last so its llvm-objcopy
+            # wins over LLVM 19 (LLVM 19 cannot globalize Mach-O symbols).
             echo "/tmp/llvm19/bin"
             echo "/usr/local/opt/lld/bin"
             echo "/usr/local/opt/bison/bin"
             echo "/usr/local/opt/openssl@3/bin"
+            echo "/usr/local/opt/llvm@20/bin"
           } >> "$GITHUB_PATH"
           # Fail fast, naming the tool, before forty minutes of build.
           ok=1
@@ -117,6 +119,7 @@ jobs:
             command -v "$t" >/dev/null \
               || { echo "missing tool: $t"; ok=0; }
           done
+          echo "llvm-objcopy: $(command -v llvm-objcopy) ($(llvm-objcopy --version | head -1))"
           [ "$ok" = 1 ]
 
       # The same fail-fast for the checkouts: a missing sibling used to surface as "soc sm7675: ... is
