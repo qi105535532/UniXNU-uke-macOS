@@ -94,11 +94,12 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake ninja mtools unifdef bison pkgconf blacktop/tap/ipsw
+          brew install dtc mtools unifdef bison blacktop/tap/ipsw
           {
-            echo "/opt/homebrew/opt/llvm/bin"
-            echo "/opt/homebrew/opt/lld/bin"
-            echo "/opt/homebrew/opt/bison/bin"
+            echo "/usr/local/opt/llvm@20/bin"
+            echo "/usr/local/opt/lld/bin"
+            echo "/usr/local/opt/bison/bin"
+            echo "/usr/local/opt/openssl@3/bin"
           } >> "$GITHUB_PATH"
           # Fail fast, naming the tool, before forty minutes of build.
           ok=1
@@ -107,7 +108,7 @@ jobs:
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            [ -f "/opt/homebrew/opt/llvm/bin/$t" ] || [ -f "/opt/homebrew/opt/lld/bin/$t" ] \
+            [ -f "/usr/local/opt/llvm@20/bin/$t" ] || [ -f "/usr/local/opt/lld/bin/$t" ] \
               || { echo "missing tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
