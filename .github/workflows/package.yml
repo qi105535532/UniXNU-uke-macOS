@@ -89,13 +89,17 @@ jobs:
       # Binaries/uke/RawFiles/SecParti.cfg outside that guard, so EDK II fails
       # after the long kernel/payload build on a missing stock partition raw
       # file. Match the upstream PR #7 fix and guard it for UKE_VENDOR_HW=0.
-      - name: Guard vendor UEFI raw file when UKE_VENDOR_HW is off
+      # Also override PlatformPeiLib with PlatformPeiLibNull: the Qcom default
+      # scans 0xA7000000 and calls OS3 XBL InitLock, crashing SEC with
+      # Synchronous Exception 0xA700DFAC before any screen output (instant
+      # return to fastboot). Both fixes must be in place before packaging.
+      - name: Patch UEFI startup fixes before build
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          path = Path('uefi-uke/Platforms/Xiaomi/ukePkg/Include/RAW.inc')
-          text = path.read_text()
+          raw = Path('uefi-uke/Platforms/Xiaomi/ukePkg/Include/RAW.inc')
+          text = raw.read_text()
           marker = '  FILE FREEFORM = A1E235DE-E825-4591-9623-C43175811826 {'
           if marker in text and '!if $(UKE_VENDOR_HW) == 1' not in text:
               banner = '// Board raw files must come from uke firmware, not QRD8550.\n'
@@ -105,8 +109,31 @@ jobs:
               start = text.index(marker)
               end = text.index('  }\n', start) + len('  }\n')
               text = text[:end] + '!endif\n' + text[end:]
-              path.write_text(text)
-          print(path.read_text())
+              raw.write_text(text)
+          print(text)
+          dsc = Path('uefi-uke/Platforms/Xiaomi/ukePkg/uke.dsc')
+          lib = Path('uefi-uke/Silicon/Silicium/SiliciumNullPkg/Library/PlatformPeiLibNull/PlatformPeiLibNull.inf')
+          if not lib.is_file():
+              raise SystemExit(f'PlatformPeiLibNull.inf missing: {lib}')
+          dsc_text = dsc.read_text()
+          override = 'PlatformPeiLib|SiliciumNullPkg/Library/PlatformPeiLibNull/PlatformPeiLibNull.inf'
+          if override not in dsc_text:
+              section = '[LibraryClasses]'
+              if section not in dsc_text:
+                  raise SystemExit('uke.dsc has no [LibraryClasses] section')
+              dsc_text = dsc_text.replace(
+                  section,
+                  section + '\n  # Avoid OS3 XBL EFI_KERNEL_PROTOCOL->Lock->InitLock at 0xA700DFAC in SEC.\n  ' + override,
+                  1,
+              )
+          if 'UKE_VENDOR_BUTTONS' in dsc_text:
+              import re
+              dsc_text = re.sub(r'^(\s*UKE_VENDOR_BUTTONS\s*=\s*)1\s*$', r'\g<1>0', dsc_text, flags=re.M)
+          dsc.write_text(dsc_text)
+          print(dsc_text)
+          if override not in dsc.read_text():
+              raise SystemExit('PlatformPeiLibNull override was not written to uke.dsc')
+          print('[preflight] UEFI PlatformPeiLibNull override present')
           PY
 
       - name: Restore Xiaomi firmware cache (GPU, VPU, touch, Bluetooth, devauth)
@@ -272,8 +299,11 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/UniXNU/UniXNU/main/scripts/seed-data-grow.py -o scripts/seed-data-grow.py
           mkdir -p build/macos-data-seed
           sudo python3 scripts/make-macos-data-seed.py "$OS" build/macos-data-seed/data.dbr \
-            --gib 192 \
-            --volume-uuid BB2462E2-040E-4F82-9C69-CACB7A872551
+            --gib 80 \
+            --volume-uuid BB2462E2-040E-4F82-9C69-CACB7A872551 \
+            --skip-setup \
+            --user "wmc:wmc123456" \
+            --auto-login
           ls -lh build/macos-data-seed/data.dbr
           shasum -a 256 build/macos-data-seed/data.dbr | tee build/macos-data-seed/data.dbr.sha256
 
@@ -380,6 +410,31 @@ jobs:
             fi
           fi
           exit "$rc"
+
+      - name: Verify UEFI SEC fix in boot.img
+        working-directory: device
+        env:
+          OS_PROFILE: ${{ inputs.os }}
+        run: |
+          set -euo pipefail
+          OUT="../UniXNU/out/uke/$OS_PROFILE/uke-macos"
+          python3 - "$OUT/boot/boot.img" <<'PY'
+          import struct, sys, zlib
+          from pathlib import Path
+          data = Path(sys.argv[1]).read_bytes()
+          if data[:8] != b'ANDROID!':
+              raise SystemExit('boot.img magic missing')
+          kernel_size, _ramdisk_size, _os_version, header_size = struct.unpack_from('<4I', data, 8)
+          start = 4096 * max(1, -(-header_size // 4096))
+          kernel = data[start:start + kernel_size]
+          combined = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(kernel)
+          fd = combined[192:192 + 3 * 1024 * 1024]
+          if len(fd) != 3 * 1024 * 1024 or fd[40:44] != b'_FVH':
+              raise SystemExit('boot.img does not carry the expected 3 MiB UEFI firmware volume')
+          if b'FVLCK' in fd:
+              raise SystemExit('UEFI SEC fix missing: boot.img still contains FVLCK (PlatformPeiLib crash 0xA700DFAC)')
+          print('boot.img UEFI SEC check passed: PlatformPeiLibNull fix baked in (no FVLCK)')
+          PY
 
       - name: vendor_boot
         working-directory: device
