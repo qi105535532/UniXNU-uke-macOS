@@ -233,6 +233,18 @@ jobs:
                       path.write_text(updated)
                       changed.append(f'{root}:{path.name}')
           print('LLVM 20 lookup patches:', ', '.join(changed) or 'none')
+          driver = Path('../UniXNU/scripts/build-arm-driver.py')
+          if driver.is_file():
+              text = driver.read_text()
+              anchor = "if component == 'NativeAdreno':\n    command += ['-I', str(ROOT / 'kits/ArmSmmu4K'),"
+              replacement = "if component == 'NativeAdreno':\n    command += ['-I', str(ROOT / 'kits/uke'), '-I', str(ROOT / 'kits/ArmSmmu4K'),"
+              if anchor in text:
+                  driver.write_text(text.replace(anchor, replacement, 1))
+                  print('Patched build-arm-driver.py for kits/uke includes')
+              elif "'kits/uke'" in text:
+                  print('build-arm-driver.py already has kits/uke includes')
+              else:
+                  raise SystemExit('build-arm-driver.py NativeAdreno anchor not found')
           PY
 
       - name: package
