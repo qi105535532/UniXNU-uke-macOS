@@ -95,8 +95,14 @@ jobs:
       - name: tools
         run: |
           brew install dtc mtools unifdef bison blacktop/tap/ipsw
+          curl -fsSL -o /tmp/llvm19.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz
+          mkdir -p /tmp/llvm19
+          tar -xJf /tmp/llvm19.tar.xz -C /tmp/llvm19 --strip-components=1
+          rm -f /tmp/llvm19.tar.xz
+          export PATH="/tmp/llvm19/bin:$PATH"
           {
             echo "/usr/local/opt/llvm@20/bin"
+            echo "/tmp/llvm19/bin"
             echo "/usr/local/opt/lld/bin"
             echo "/usr/local/opt/bison/bin"
             echo "/usr/local/opt/openssl@3/bin"
@@ -108,7 +114,7 @@ jobs:
             command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
           done
           for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            [ -f "/usr/local/opt/llvm@20/bin/$t" ] || [ -f "/usr/local/opt/lld/bin/$t" ] \
+            command -v "$t" >/dev/null \
               || { echo "missing tool: $t"; ok=0; }
           done
           [ "$ok" = 1 ]
