@@ -48,6 +48,17 @@ def main() -> int:
     sys.path.insert(0, str(driver / 'scripts'))
     from unixnu import bootimg, devicetree, vendor_boot  # noqa: PLC0415
 
+    # 0. The UEFI FDF always references SecParti.cfg even with UKE_VENDOR_HW=0.
+    # Without uefi-uke/Binaries/uke/RawFiles/SecParti.cfg the EDK2 build fails only
+    # after the long kernel/payload build, so reject the missing input here.
+    raw_inc = uefi / 'Platforms/Xiaomi/ukePkg/Include/RAW.inc'
+    if not raw_inc.is_file():
+        raise SystemExit(f'UEFI RAW.inc missing: {raw_inc}')
+    secparti = uefi / 'Binaries/uke/RawFiles/SecParti.cfg'
+    if 'SecParti.cfg' in raw_inc.read_text() and (not secparti.is_file() or secparti.stat().st_size == 0):
+        raise SystemExit(f'UEFI raw file missing or empty: {secparti}')
+    print(f'[preflight] UEFI raw file present: {secparti} ({secparti.stat().st_size} bytes)')
+
     # 1. Boot DTB must be the first FDT carried by the stock vendor_boot.
     dtb_path = tree / 'build/uke/uke.dtb'
     if not dtb_path.is_file():
