@@ -94,7 +94,7 @@ jobs:
 
       - name: tools
         run: |
-          brew install openssl@3 dtc llvm lld cmake ninja mtools unifdef bison pkgconf blacktop/tap/ipsw
+          brew install dtc llvm lld cmake ninja mtools unifdef bison pkgconf blacktop/tap/ipsw
           {
             echo "/opt/homebrew/opt/llvm/bin"
             echo "/opt/homebrew/opt/lld/bin"
