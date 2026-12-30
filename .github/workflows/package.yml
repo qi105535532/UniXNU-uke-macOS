@@ -177,6 +177,49 @@ jobs:
           done
           [ "$ok" = 1 ]
 
+      # The stock boot DTB and the stock vendor_boot layout are inputs to the image
+      # steps. The compact base keeps the real 96 MiB partition size, DTB, table,
+      # bootconfig and vbmeta, with the stock ramdisk zeroed; it is xz+base64 text so
+      # the repository stays text-only. Decode it before any long build.
+      - name: Decode stock DTB and vendor_boot base
+        working-directory: device
+        env:
+          OS_PROFILE: ${{ inputs.os }}
+        run: |
+          set -euo pipefail
+          export OUT="../UniXNU/out/uke/$OS_PROFILE/uke-macos"
+          mkdir -p "$OUT/tree/build/uke" "$OUT/stock"
+          python3 - <<'PY'
+          import base64, lzma, os, struct
+          from pathlib import Path
+          out = Path(os.environ['OUT'])
+          raw = lzma.decompress(base64.b64decode(Path('dts/vendor_boot.compact-base.xz.b64').read_bytes(), validate=True))
+          if raw[:8] != b'VNDRBOOT' or len(raw) != 100663296:
+              raise SystemExit(f'unexpected stock vendor_boot base: {len(raw)} bytes')
+          (out / 'stock/vendor_boot.compact-base.img').write_bytes(raw)
+          first_total = struct.unpack_from('>I', raw, 4096 + 4)[0]
+          dtb = raw[4096:4096 + first_total]
+          if dtb[:4] != b'\xd0\x0d\xfe\xed' or len(dtb) != first_total:
+              raise SystemExit('the first FDT in the stock vendor_boot DTB section is invalid')
+          (out / 'tree/build/uke/uke.dtb').write_bytes(dtb)
+          print(f'stock vendor_boot base {len(raw)} bytes; boot DTB {len(dtb)} bytes')
+          PY
+
+      - name: Preflight device tree and image inputs
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+          OS_PROFILE: ${{ inputs.os }}
+        run: |
+          set -euo pipefail
+          OUT="../UniXNU/out/uke/$OS_PROFILE/uke-macos"
+          PYTHONPATH="../UniXNU/scripts" python3 scripts/preflight-uke-package.py \
+            --tree "$OUT/tree" \
+            --stock-base "$OUT/stock/vendor_boot.compact-base.img" \
+            --uefi ../uefi-uke \
+            --soc ../UniXNU-sm7675-common \
+            --driver ../UniXNU
+
       - name: platform seed
         env:
           seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
@@ -313,6 +356,26 @@ jobs:
           fi
           exit "$rc"
 
+      - name: vendor_boot
+        working-directory: device
+        env:
+          OS_PROFILE: ${{ inputs.os }}
+        run: |
+          set -euo pipefail
+          OUT="../UniXNU/out/uke/$OS_PROFILE/uke-macos"
+          test -s "$OUT/payload/payload.img"
+          test -s "$OUT/stock/vendor_boot.compact-base.img"
+          PYTHONPATH="../UniXNU/scripts" python3 - "$OUT" <<'PY'
+          import pathlib, sys
+          from unixnu import vendor_boot
+          out = pathlib.Path(sys.argv[1])
+          vendor_boot.build(
+              out / 'stock/vendor_boot.compact-base.img',
+              out / 'payload/payload.img',
+              out / 'vendor_boot.img',
+          )
+          PY
+
       - name: images
         uses: actions/upload-artifact@v4
         with:
@@ -321,6 +384,9 @@ jobs:
           if-no-files-found: error
           path: |
             UniXNU/out/uke/*/*/boot/boot.img
+            UniXNU/out/uke/*/*/vendor_boot.img
             UniXNU/out/uke/*/*/payload/payload.img
             UniXNU/out/uke/*/*/kernel/kernel.macho
             UniXNU/out/uke/*/*/package.manifest.json
+            UniXNU/out/uke/*/*/boot/boot.json
+            UniXNU/out/uke/*/*/vendor_boot.json
