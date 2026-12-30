@@ -100,6 +100,11 @@ jobs:
           tar -xJf /tmp/llvm19.tar.xz -C /tmp/llvm19 --strip-components=1
           rm -f /tmp/llvm19.tar.xz
           export PATH="/usr/local/opt/llvm@20/bin:/tmp/llvm19/bin:$PATH"
+          # Some build scripts fall back to /usr/local/opt/llvm/bin directly.
+          if [ ! -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
+            sudo mkdir -p /usr/local/opt/llvm
+            sudo ln -sfn /usr/local/opt/llvm@20/bin /usr/local/opt/llvm/bin
+          fi
           {
             # GITHUB_PATH prepends in reverse: put LLVM 20 last so its llvm-objcopy
             # wins over LLVM 19 (LLVM 19 cannot globalize Mach-O symbols).
@@ -206,6 +211,28 @@ jobs:
               raise SystemExit('xnu_symbols.py layout changed; cannot apply LTO symbol fix')
           path.write_text(text.replace(old, new, 1))
           print('Patched xnu_symbols.py for LTO justlto.o symbol discovery')
+          PY
+
+      - name: Prefer LLVM 20 in script LLVM lookups
+        working-directory: device
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          pat = re.compile(r"(--prefix['\"]\s*,\s*['\"])llvm(['\"])")
+          changed = []
+          for root in (Path('scripts'), Path('../UniXNU/scripts'), Path('../UniXNU-sm7675-common/scripts')):
+              if not root.is_dir():
+                  continue
+              for path in root.rglob('*.py'):
+                  if '__pycache__' in path.parts:
+                      continue
+                  text = path.read_text()
+                  updated, count = pat.subn(r'\1llvm@20\2', text)
+                  if count:
+                      path.write_text(updated)
+                      changed.append(f'{root}:{path.name}')
+          print('LLVM 20 lookup patches:', ', '.join(changed) or 'none')
           PY
 
       - name: package
