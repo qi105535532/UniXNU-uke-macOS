@@ -261,7 +261,22 @@ jobs:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           OS_PROFILE: ${{ inputs.os }}
-        run: scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --data-ramdisk ../UniXNU/build/macos-data-seed/data.dbr
+          # Keep LLVM 20 for llvm-objcopy (Mach-O globalize-symbol), but build
+          # EDK II UEFI with the LLVM 19 clang the Mu_Basecore snapshot expects.
+          CLANG_BIN: /tmp/llvm19/bin/
+        run: |
+          set +e
+          scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-uke --data-ramdisk ../UniXNU/build/macos-data-seed/data.dbr
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            LOG="../UniXNU/out/uke/$OS_PROFILE/uke-macos/logs/package.log"
+            if [ -f "$LOG" ]; then
+              echo "===== package.log tail (240 lines) ====="
+              tail -n 240 "$LOG"
+              echo "===== end package.log tail ====="
+            fi
+          fi
+          exit "$rc"
 
       - name: images
         uses: actions/upload-artifact@v4
