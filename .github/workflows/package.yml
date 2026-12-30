@@ -85,6 +85,29 @@ jobs:
           path: uefi-uke
           submodules: false
 
+      # uke.dsc defaults UKE_VENDOR_HW=0, but RAW.inc still references
+      # Binaries/uke/RawFiles/SecParti.cfg unconditionally. Populate the same
+      # extracted stock UEFI binaries the validated build-uefi workflow uses.
+      - name: Restore cached uke UEFI binaries
+        id: uefi-bins-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: uefi-uke/Binaries/uke
+          key: uke-uefi-binaries-v1-cn
+
+      - name: Extract uke UEFI binaries from Xiaomi CDN Recovery ROM
+        if: steps.uefi-bins-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/extract-uefi-binaries.py --rom cn --out uefi-uke/Binaries/uke
+
+      - name: Save uke UEFI binaries cache
+        if: steps.uefi-bins-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: uefi-uke/Binaries/uke
+          key: uke-uefi-binaries-v1-cn
+
       - name: Restore Xiaomi firmware cache (GPU, VPU, touch, Bluetooth, devauth)
         uses: actions/cache/restore@v4
         with:
