@@ -85,28 +85,29 @@ jobs:
           path: uefi-uke
           submodules: false
 
-      # uke.dsc defaults UKE_VENDOR_HW=0, but RAW.inc still references
-      # Binaries/uke/RawFiles/SecParti.cfg unconditionally. Populate the same
-      # extracted stock UEFI binaries the validated build-uefi workflow uses.
-      - name: Restore cached uke UEFI binaries
-        id: uefi-bins-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: uefi-uke/Binaries/uke
-          key: uke-uefi-binaries-v1-cn
-
-      - name: Extract uke UEFI binaries from Xiaomi CDN Recovery ROM
-        if: steps.uefi-bins-cache.outputs.cache-hit != 'true'
+      # uke.dsc defaults UKE_VENDOR_HW=0, but RAW.inc references
+      # Binaries/uke/RawFiles/SecParti.cfg outside that guard, so EDK II fails
+      # after the long kernel/payload build on a missing stock partition raw
+      # file. Match the upstream PR #7 fix and guard it for UKE_VENDOR_HW=0.
+      - name: Guard vendor UEFI raw file when UKE_VENDOR_HW is off
         run: |
           set -euo pipefail
-          python3 scripts/extract-uefi-binaries.py --rom cn --out uefi-uke/Binaries/uke
-
-      - name: Save uke UEFI binaries cache
-        if: steps.uefi-bins-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: uefi-uke/Binaries/uke
-          key: uke-uefi-binaries-v1-cn
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('uefi-uke/Platforms/Xiaomi/ukePkg/Include/RAW.inc')
+          text = path.read_text()
+          marker = '  FILE FREEFORM = A1E235DE-E825-4591-9623-C43175811826 {'
+          if marker in text and '!if $(UKE_VENDOR_HW) == 1' not in text:
+              banner = '// Board raw files must come from uke firmware, not QRD8550.\n'
+              if banner not in text:
+                  raise SystemExit('unexpected RAW.inc header')
+              text = text.replace(banner, banner + '!if $(UKE_VENDOR_HW) == 1\n', 1)
+              start = text.index(marker)
+              end = text.index('  }\n', start) + len('  }\n')
+              text = text[:end] + '!endif\n' + text[end:]
+              path.write_text(text)
+          print(path.read_text())
+          PY
 
       - name: Restore Xiaomi firmware cache (GPU, VPU, touch, Bluetooth, devauth)
         uses: actions/cache/restore@v4
