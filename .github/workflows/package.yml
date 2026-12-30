@@ -58,7 +58,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: TongHuaQWQ/UniXNU
-          ref: 1b9e53a2e38b80a716c920d438b28b8d55bfe2cc
+          ref: daafee36c6f16d3d0734cf403170e074755ea6cb
           path: UniXNU
           submodules: false
 
