@@ -92,13 +92,41 @@ jobs:
           key: uke-xiaomi-firmware-device-v3-cn
           restore-keys: uke-xiaomi-firmware-device-
 
+      - name: Restore LLVM 19 archive cache
+        id: llvm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/llvm19.tar.xz
+          key: llvm-19.1.7-macos-x64-tar-v2
+
+      - name: Download LLVM 19 archive
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            echo "Downloading LLVM 19 archive (attempt $i)..."
+            if curl -fL -C - --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+                -o /tmp/llvm19.tar.xz \
+                https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz; then
+              ok=1
+              break
+            fi
+            echo "attempt $i failed; partial size $(stat -f%z /tmp/llvm19.tar.xz 2>/dev/null || echo 0) bytes"
+            sleep 5
+          done
+          test "$ok" = 1
+          echo "LLVM 19 archive ready: $(stat -f%z /tmp/llvm19.tar.xz) bytes"
+
       - name: tools
         run: |
           brew install dtc mtools unifdef bison blacktop/tap/ipsw
-          curl -fsSL -o /tmp/llvm19.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz
+          test -s /tmp/llvm19.tar.xz
+          echo "Extracting LLVM 19 archive ($(stat -f%z /tmp/llvm19.tar.xz) bytes)..."
+          rm -rf /tmp/llvm19
           mkdir -p /tmp/llvm19
           tar -xJf /tmp/llvm19.tar.xz -C /tmp/llvm19 --strip-components=1
-          rm -f /tmp/llvm19.tar.xz
+          echo "LLVM 19 extracted"
           export PATH="/usr/local/opt/llvm@20/bin:/tmp/llvm19/bin:$PATH"
           # Some build scripts fall back to /usr/local/opt/llvm/bin directly.
           if [ ! -x /usr/local/opt/llvm/bin/llvm-objcopy ]; then
@@ -126,6 +154,13 @@ jobs:
           done
           echo "llvm-objcopy: $(command -v llvm-objcopy) ($(llvm-objcopy --version | head -1))"
           [ "$ok" = 1 ]
+
+      - name: Save LLVM 19 archive cache
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/llvm19.tar.xz
+          key: llvm-19.1.7-macos-x64-tar-v2
 
       # The same fail-fast for the checkouts: a missing sibling used to surface as "soc sm7675: ... is
       # not a directory" eight minutes into the run, or as a firmware step without a platform.
