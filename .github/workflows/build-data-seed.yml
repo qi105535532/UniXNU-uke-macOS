@@ -36,7 +36,7 @@ permissions:
 jobs:
   data-seed:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out the device repository
@@ -69,8 +69,14 @@ jobs:
           git -C UniXNU-sm7675-common fetch -q --depth 1 origin "$sha" || git -C UniXNU-sm7675-common fetch -q origin
           git -C UniXNU-sm7675-common checkout -q "$sha"
 
-      - name: Host tools
-        run: brew install openssl@3 ipsw
+      - name: Install ipsw (prebuilt macOS x86_64)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/ipsw.tar.gz https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz
+          tar -xzf /tmp/ipsw.tar.gz -C /tmp ipsw
+          chmod +x /tmp/ipsw
+          sudo install -m 0755 /tmp/ipsw /usr/local/bin/ipsw
+          test -x /usr/local/bin/ipsw
 
       - name: Fetch the macOS 27.3 OS member
         working-directory: UniXNU
