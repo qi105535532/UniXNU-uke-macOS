@@ -193,7 +193,8 @@ jobs:
           import base64, lzma, os, struct
           from pathlib import Path
           out = Path(os.environ['OUT'])
-          raw = lzma.decompress(base64.b64decode(Path('dts/vendor_boot.compact-base.xz.b64').read_bytes(), validate=True))
+          encoded = ''.join(Path('dts/vendor_boot.compact-base.xz.b64').read_text().split())
+          raw = lzma.decompress(base64.b64decode(encoded, validate=True))
           if raw[:8] != b'VNDRBOOT' or len(raw) != 100663296:
               raise SystemExit(f'unexpected stock vendor_boot base: {len(raw)} bytes')
           (out / 'stock/vendor_boot.compact-base.img').write_bytes(raw)
