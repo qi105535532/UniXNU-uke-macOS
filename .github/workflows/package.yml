@@ -137,6 +137,7 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
+          ./unixnu fetch -D ../device
           OS=$(./unixnu ipsw fetch OS -D ../device | tail -1)
           case "$OS" in
             *.aea)
