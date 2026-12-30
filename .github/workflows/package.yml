@@ -247,6 +247,14 @@ jobs:
                   raise SystemExit('build-arm-driver.py NativeAdreno anchor not found')
           PY
 
+      - name: Fetch locked Linux driver sources
+        working-directory: device
+        run: |
+          python3 drivers/Ath12kWifi/tools/fetch-sources.py
+          if [ -f drivers/QcomIris/tools/fetch-sources.py ]; then
+            python3 drivers/QcomIris/tools/fetch-sources.py
+          fi
+
       - name: package
         working-directory: device
         env:
