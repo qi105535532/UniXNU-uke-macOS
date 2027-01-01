@@ -78,10 +78,18 @@ jobs:
 
       # The device firmware: board.toml [firmware] names Platforms/Xiaomi/ukePkg/uke.dsc and
       # Resources/Configs/uke.toml of this checkout, and the boot image step takes it as --uefi.
+      # 2027-01-01: switched Allenwdk/uefi-uke -> TongHuaQWQ/uefi-uke@uke. The base Mu-Silicium
+      # tree lacks the macOS-port customizations (MemoryMapLib CMA/oem_vm/mpss reclaim map,
+      # UkeBootMemoryDxe/UkeHandoffDxe, Cpu-Exception-Persist) that the 2026-12-19 verified
+      # boots used; every Allenwdk-tree build died in DXE (Data abort: Translation fault,
+      # silent instant return to fastboot) on the 8+256 GB uke. TongHuaQWQ/uefi-uke@uke is a
+      # drop-in fork of the same structure and is the tree all hardware-verified boots used
+      # (see docs/BRINGUP-MACOS27-UKE-20261219.md and TongHuaQWQ/uefi-uke#7).
       - name: Check out the device firmware
         uses: actions/checkout@v4
         with:
-          repository: Allenwdk/uefi-uke
+          repository: TongHuaQWQ/uefi-uke
+          ref: uke
           path: uefi-uke
           submodules: false
 
