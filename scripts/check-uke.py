@@ -51,9 +51,31 @@ if __name__ == '__main__':
     errors = []
     if not rows or len(rows) > 128:
         errors.append('Empty map or descriptor capacity exceeded')
+    def reclaim_covers(name, base, size):
+        """Accept a DTS reservation that the UEFI tree deliberately reclaims.
+
+        TongHuaQWQ/uefi-uke@uke reclaims the Wi-Fi-only tablet's disabled modem
+        carveout (mpss_region) as Conv memory, keeping Reserv guards at the tail.
+        The reclaim is only accepted when a Conv descriptor starts exactly at the
+        reservation base and Conv/Reserv descriptors cover it contiguously.
+        """
+        if not any(a == base and re.search(r'\bConv\b', attrs)
+                   for _, a, s, attrs in rows):
+            return False
+        cursor = base
+        for a, s in sorted((a, s) for _, a, s, attrs in rows
+                           if a >= base and a < base + size
+                           and (re.search(r'\bConv\b', attrs) or re.search(r'\bReserv\b', attrs))):
+            if a != cursor:
+                return False
+            cursor = a + s
+            if cursor >= base + size:
+                return True
+        return False
+
     for name, base, size in reservations:
         if not any(a == base and s == size and re.search(r'\bReserv\b', attrs)
-                   for _, a, s, attrs in rows):
+                   for _, a, s, attrs in rows) and not reclaim_covers(name, base, size):
             errors.append(f'Missing reservation: {name}')
     for index, (name, base, size, _) in enumerate(rows):
         if base % 4096 or size % 4096 or not size:
