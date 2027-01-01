@@ -78,6 +78,53 @@ jobs:
           submodules: recursive
           path: uefi-uke
 
+      # PR #7 startup fixes (same as package.yml): guard RAW.inc SecParti for
+      # UKE_VENDOR_HW=0, override PlatformPeiLib with PlatformPeiLibNull (OS3 XBL
+      # EFI_KERNEL_PROTOCOL->Lock->InitLock at 0xA700DFAC crashes SEC before any
+      # screen output = instant return to fastboot), and keep the vendor buttons
+      # recovery window off.
+      - name: Patch UEFI startup fixes before build
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          raw = Path('uefi-uke/Platforms/Xiaomi/ukePkg/Include/RAW.inc')
+          text = raw.read_text()
+          marker = '  FILE FREEFORM = A1E235DE-E825-4591-9623-C43175811826 {'
+          if marker in text and '!if $(UKE_VENDOR_HW) == 1' not in text:
+              banner = '// Board raw files must come from uke firmware, not QRD8550.\n'
+              if banner not in text:
+                  raise SystemExit('unexpected RAW.inc header')
+              text = text.replace(banner, banner + '!if $(UKE_VENDOR_HW) == 1\n', 1)
+              start = text.index(marker)
+              end = text.index('  }\n', start) + len('  }\n')
+              text = text[:end] + '!endif\n' + text[end:]
+              raw.write_text(text)
+          print(text)
+          dsc = Path('uefi-uke/Platforms/Xiaomi/ukePkg/uke.dsc')
+          lib = Path('uefi-uke/Silicon/Silicium/SiliciumNullPkg/Library/PlatformPeiLibNull/PlatformPeiLibNull.inf')
+          if not lib.is_file():
+              raise SystemExit(f'PlatformPeiLibNull.inf missing: {lib}')
+          dsc_text = dsc.read_text()
+          override = 'PlatformPeiLib|SiliciumNullPkg/Library/PlatformPeiLibNull/PlatformPeiLibNull.inf'
+          if override not in dsc_text:
+              section = '[LibraryClasses]'
+              if section not in dsc_text:
+                  raise SystemExit('uke.dsc has no [LibraryClasses] section')
+              dsc_text = dsc_text.replace(
+                  section,
+                  section + '\n  # Avoid OS3 XBL EFI_KERNEL_PROTOCOL->Lock->InitLock at 0xA700DFAC in SEC.\n  ' + override,
+                  1,
+              )
+          if 'UKE_VENDOR_BUTTONS' in dsc_text:
+              import re
+              dsc_text = re.sub(r'^(\s*UKE_VENDOR_BUTTONS\s*=\s*)1\s*$', r'\g<1>0', dsc_text, flags=re.M)
+          dsc.write_text(dsc_text)
+          if override not in dsc.read_text():
+              raise SystemExit('PlatformPeiLibNull override was not written to uke.dsc')
+          print('[patch] UEFI PlatformPeiLibNull override present')
+          PY
+
       - name: Restore cached uke UEFI DXE binaries
         id: uefi-bins-cache
         uses: actions/cache/restore@v4
